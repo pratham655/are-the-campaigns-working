@@ -1,117 +1,233 @@
-# Are the Campaigns Working? — Campaign Allocation Agent
+# Campaign Allocation Agent
 
-A multimodal, evidence-grounded campaign budget allocation agent built for the December 2026 HackerRank Orchestrate challenge.
+Implementation details for the December 2026 HackerRank Orchestrate campaign-allocation challenge.
 
-The system combines Gemini-based interpretation of campaign briefs and creative assets with deterministic evidence retrieval, allocation calculations, and constraint verification. The goal is to produce auditable budget decisions—not simply a plausible marketing recommendation.
+## Architecture
 
-## What it does
+The project uses a hybrid AI and deterministic verification architecture to analyze campaign requests, inspect creative assets, retrieve supporting evidence, and generate financially valid campaign allocation plans.
 
-- Reads the 500 scored requests and the supplied campaign, delivery, outcome, secondary-metric, A/B-test, video-segment, scope, and ad-limit data.
-- Applies each request's `as_of` cutoff, including report settlement dates and effective-dated limits.
-- Inspects image and video creatives with a multimodal model and caches asset-level analysis.
-- Builds candidate metrics from matching campaign deliveries and checks eligibility, performance guardrails, scope/ad caps, and signed booking rules.
-- Produces structured allocations, creative recommendations, experiment comparisons, evidence references, and a rationale for each case.
-- Reconciles the model's plan with a deterministic verifier and falls back to a deterministic allocation when verification cannot be satisfied.
+- `src/db_tools.js` opens the supplied SQLite sources and retrieves campaign briefs, scopes, ad limits, deliveries, outcome/secondary reports, A/B tests, and video-segment evidence.
+- `src/media_analyzer.js` uses Gemini multimodal input to inspect images, carousels, and videos. Results are cached by media asset so shared creative is inspected once.
+- `src/agent.js` packages the evidence for Gemini, requests structured case plans, and sends plans through deterministic verification and repair/fallback handling.
+- `src/verifier.js` reconstructs historical metrics, resolves effective limits and supported request constraints, calculates a deterministic allocation baseline, and validates the returned plan.
+- `evaluation/main.js` evaluates the generated output against deterministic checks and an optional batched LLM judge.
+- `tests/` contains unit tests and dataset-wide integrity/regression tests.
 
-## Repository layout
+The language model interprets unstructured creative and campaign instructions. The verifier is responsible for arithmetic, evidence cutoffs, funding eligibility, and financial constraints. Neither component should invent missing evidence.
+
+## Expected Repository Layout
+
+The challenge dataset must be placed at the repository root.
 
 ```text
-.
-├── README.md
-├── .gitignore
-└── code/
-    ├── main.js
-    ├── package.json
-    ├── src/
-    │   ├── agent.js
-    │   ├── db_tools.js
-    │   ├── gemini_client.js
-    │   ├── media_analyzer.js
-    │   ├── verifier.js
-    │   └── ...
-    ├── evaluation/
-    ├── tests/
-    └── traces/
+repository/
+├── dataset/
+│   ├── marketing_requests.csv
+│   ├── campaign_briefs/
+│   ├── media/
+│   └── *.sqlite
+├── code/
+│   ├── main.js
+│   ├── package.json
+│   ├── src/
+│   ├── evaluation/
+│   ├── tests/
+│   └── traces/
+├── .env
+└── README.md
 ```
 
-The official challenge `dataset/` directory is intentionally not committed. Put it at the repository root beside `code/`. API credentials, generated outputs, caches, traces, and evaluation reports are also excluded from Git.
+The dataset and `.env` are intentionally excluded from Git.
 
-## Requirements
+## Prerequisites
 
 - Node.js 22.5 or newer
-- The official challenge dataset in `./dataset/`
-- A Google Gemini API key for full multimodal agent runs
+- npm
+- Gemini API key
+- Challenge dataset in the expected repository structure
 
-## Setup
+## Installation and Setup
+
+Clone the repository:
+
+```bash
+git clone https://github.com/pratham655/are-the-campaigns-working.git
+cd are-the-campaigns-working
+```
+
+Install dependencies:
 
 ```bash
 cd code
 npm ci
-npm test
-cd ..
 ```
 
-Create `.env` in the repository root using `code/.env.example` as a template:
+Create `.env` at the repository root using `.env.example` as a template.
+
+At minimum, configure:
 
 ```env
-GEMINI_API_KEY=your_key_here
-GEMINI_REASONING_MODEL=gemini-3.5-flash-lite
-GEMINI_MEDIA_MODEL=gemini-3.5-flash-lite
-GEMINI_EVAL_MODEL=gemini-3.1-flash-lite
-AGENT_CONCURRENCY=3
-AGENT_BATCH_SIZE=5
+GEMINI_API_KEY=your_gemini_api_key
 ```
 
-Never commit `.env` or share the key in logs, screenshots, or chat.
+Optional model and concurrency settings are documented in `.env.example`.
 
-## Run the agent and evaluator
+Keep API keys private. Never commit `.env` or expose credentials in source code, logs, or screenshots.
 
-Run both commands from the repository root:
+## Running the Agent
+
+Run commands from the repository root.
+
+Generate a fresh full-dataset output:
 
 ```bash
 node code/main.js --fresh
+```
+
+Run the evaluator:
+
+```bash
 node code/evaluation/main.js
 ```
 
-The agent writes the full scored `output.csv`, usage report, and per-case traces. The evaluator writes `code/evaluation/evaluation.md`. To run the evaluator without the LLM judge:
+The `--fresh` option ignores prior case checkpoints and generates a new full run.
 
-```bash
-node code/evaluation/main.js --deterministic-only
-```
+The agent writes:
 
-For a smaller smoke run:
+- `output.csv` — generated campaign allocation results.
+- `code/evaluation/usage_report.md` — usage information.
+- `code/traces/agent_traces.jsonl` — agent execution traces.
+
+The evaluator writes:
+
+- `code/evaluation/evaluation.md` — evaluation results.
+
+## Optional Commands
+
+Run a smaller debugging batch:
 
 ```bash
 node code/main.js --limit 20 --fresh
 ```
 
-A limited run is for debugging only; it is not a complete challenge submission.
+Run deterministic evaluation without the LLM judge:
 
-## Tests
+```bash
+node code/evaluation/main.js --deterministic-only
+```
+
+Run the test suite:
 
 ```bash
 cd code
 npm test
 ```
 
-The test suite includes dataset-wide checks for campaign ownership, settled metrics, fixed multi-market options, additional zero-rate guardrails, and A/B population comparability, plus unit tests for settlement cutoffs, strict comparisons, half-even rounding, and indivisible booking blocks. Keep the official dataset at the repository root so dataset-dependent tests run rather than being skipped.
+Dataset-dependent tests require `dataset/` to be present at the repository root.
 
-## Decision and evidence safeguards
+## Data and Decision Policy
 
-- A report published before `as_of` but settling after it is still pending.
-- Outcomes are joined by delivery and the requested success event; a different event is not substituted.
-- Secondary rates are computed from aggregated numerators and denominators, then checked with the exact requested operator.
-- Only eligible scopes and ads belonging to the requested client campaign are funding candidates.
-- Shared media-asset violations propagate to every candidate using that asset.
-- A signed indivisible booking is funded only at its complete block price; the allocator skips it when the remaining budget or approved capacity is insufficient.
-- A/B comparisons with excluded deliveries or non-comparable assignment populations remain unresolved rather than being used to claim a winner.
+The agent follows evidence-based allocation rules to avoid unsupported decisions and invalid financial calculations.
 
-## Evaluation caveat
+### 1. Temporal Evidence
 
-A previous full 500-case run reported **461 PASS, 5 WARN, and 34 FAIL (92.20%)** from the local evaluator. That report predates the latest allocation and test-path fixes and has not been regenerated for this revision. The evaluator combines deterministic checks with an LLM judge; its PASS rate is not a hidden-gold accuracy score, a HackerRank score, or a guaranteed leaderboard rank. Review individual failures against the underlying request, source records, and cutoff before changing a decision merely to satisfy a judge explanation.
+- Apply the request's `as_of` date to both publication timestamps and settlement/effective dates.
+- Do not use evidence that became available after the request's specified cutoff.
+- Treat pending or unavailable primary/secondary evidence as non-fundable unless a request defines a specific, auditable exception.
 
-## Submission hygiene
+### 2. Metric Calculation
 
-Generate `output.csv`, the evaluation report, usage report, traces, and the final source archive from the same final full-dataset run. Do not submit stale outputs from an earlier code revision. Keep `dataset/`, `.env`, `node_modules/`, caches, traces, and generated reports out of the public source repository unless the challenge explicitly requires a particular artifact in its submission package.
+- Aggregate secondary numerators and denominators before calculating rates.
+- Apply the requested comparison operator without changing its strictness.
+- Preserve the distinction between unavailable, pending, and confirmed metrics.
+- Do not manufacture metric values when supporting evidence is missing.
 
-See [`code/README.md`](code/README.md) for implementation details.
+### 3. Campaign and Scope Eligibility
+
+- Restrict funding candidates to the requested campaign and eligible scopes.
+- Respect scope caps, effective ad limits, shared caps, and full-budget reservations.
+- Use the effective constraints applicable to the request's date.
+
+### 4. Fixed and Indivisible Bookings
+
+- Respect fixed and indivisible booking prices.
+- An indivisible placement is all-or-nothing.
+- Fund exactly its signed block amount only when the budget and all relevant caps can cover it.
+- Never fund a partial block.
+
+### 5. Creative Eligibility
+
+- Propagate a media-level creative exclusion to all candidates that reuse the same asset.
+- Inspect the relevant creative evidence before approving a placement.
+- Preserve explicit restrictions on addresses, claims, layouts, and creative modifications.
+
+### 6. A/B Testing and Comparisons
+
+- Do not pool A/B results across excluded or non-comparable assignment populations.
+- Preserve unresolved test status and the reason for it.
+- Preserve explicit awaiting-approval draft test questions as structured proposed comparisons when the model omits them, without changing today's rollout.
+- Keep proposed experiment costs separate from actual rollout allocations.
+
+### 7. Budget Reconciliation
+
+- Reconcile `unallocated_budget_usd` from the final rollout allocations.
+- Recompute every proposed test's available budget from the campaign budget minus final rollout spend.
+- Never trust a model-supplied `fits_budget` flag when the arithmetic disagrees.
+- If a reliable test cost is unavailable, do not invent one to determine budget feasibility.
+
+## Test Coverage
+
+Dataset-wide tests check:
+
+- Campaign ownership and evidence eligibility across scored requests.
+- Fixed multi-market options.
+- Resolution of separately stated zero-rate requirements.
+- Non-comparable A/B arms not being exposed as pooled results.
+
+Unit tests cover:
+
+- Settlement dates.
+- Metric availability.
+- Strict comparison operators.
+- Half-even rounding.
+- All-or-nothing booking behavior.
+- Proposed test budget normalization.
+- Missing draft comparison handling.
+- Preservation of existing analyzed comparisons.
+
+Run:
+
+```bash
+cd code
+npm test
+```
+
+Keep `dataset/` at the repository root. If it is absent or placed elsewhere, dataset-dependent tests will be skipped and the test result is incomplete.
+
+## Limitations
+
+- Visual interpretation depends on the multimodal model. Deterministic code can enforce extracted facts but cannot independently understand every novel creative nuance.
+- Some natural-language account-note and test-feasibility rules are parsed with deterministic patterns. Add generalized regression coverage when new phrasing is encountered; do not add case-specific overrides just to flip individual verdicts.
+- Pending-evidence sensitivity analysis is supported only where the request supplies an explicit, interpretable adjudication cohort.
+- The local evaluator's LLM judge can misread temporal cutoffs or signed source records. Treat its explanation as an audit lead, not as ground truth; verify disputed cases against source data.
+- A local PASS rate is not the hidden-gold accuracy or leaderboard score.
+
+## Submission Artifacts
+
+The final source archive, `output.csv`, evaluation report, usage report, and traces must be generated from the same final full-dataset run.
+
+After changing source code:
+
+1. Run the complete test suite.
+2. Generate a fresh full-dataset output.
+3. Run the evaluator against that output.
+4. Review failed and warned cases against the original evidence.
+5. Regenerate all reports and traces.
+6. Verify that all submission artifacts correspond to the same final code revision and run.
+
+Do not use stale reports to describe a newer code revision.
+
+## Repository
+
+GitHub: https://github.com/pratham655/are-the-campaigns-working
+
