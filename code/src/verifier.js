@@ -651,7 +651,16 @@ export function computeDeterministicOptimalAllocations(bundle, blockedAdsByCreat
     if (sharedAds.has(c.ad_variant_id) && sharedCapRemaining !== null) {
       cap = Math.min(cap, sharedCapRemaining);
     }
-    const amt = Math.floor(cap * 100) / 100;
+
+    // A signed indivisible placement is an all-or-nothing purchase. Never
+    // turn an insufficient remaining budget/capacity into a partial booking.
+    const blockPrice = c.indivisible_block_usd === null || c.indivisible_block_usd === undefined
+      ? null
+      : Number(c.indivisible_block_usd);
+    if (blockPrice !== null) {
+      if (!Number.isFinite(blockPrice) || blockPrice <= 0 || cap + 1e-6 < blockPrice) continue;
+    }
+    const amt = blockPrice === null ? Math.floor(cap * 100) / 100 : blockPrice;
     if (amt <= 0) continue;
     allocations.push({
       ad_variant_id: c.ad_variant_id,
@@ -788,7 +797,11 @@ export function verifyAndNormalizePlan(caseRow, bundle, plan) {
       }
     }
     if (cand.active_ad_limit && cand.active_ad_limit.max_spend_usd !== null && amt > Number(cand.active_ad_limit.max_spend_usd) + 1e-6) {
-      errors.push(`Allocation ${adId} in ${scopeId} ($${amt}) exceeds active ad_limit ($${cand.active_ad_limit.max_spend_usd}).`);
+      errors.push(`Allocation ${adId} in ${scopeId} (${amt}) exceeds active ad_limit (${cand.active_ad_limit.max_spend_usd}).`);
+    }
+    if (cand.indivisible_block_usd !== null && cand.indivisible_block_usd !== undefined &&
+        Math.abs(amt - Number(cand.indivisible_block_usd)) > 1e-6) {
+      errors.push(`Allocation ${adId} in ${scopeId} must equal the complete indivisible block price (${cand.indivisible_block_usd}); partial blocks are not permitted.`);
     }
     spendByScope.set(scopeId, (spendByScope.get(scopeId) || 0) + amt);
     totalAllocated += amt;
