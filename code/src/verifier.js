@@ -679,6 +679,63 @@ export function computeDeterministicOptimalAllocations(bundle, blockedAdsByCreat
   return { allocations, unallocated: unalloc === 0 ? 0 : unalloc };
 }
 
+export function normalizeComparisonPlans(caseRow, bundle, comparisons, allocations) {
+  const normalized = Array.isArray(comparisons) ? comparisons.map((item) => ({ ...item })) : [];
+  const budget = Number(caseRow.budget_usd);
+  const rolloutSpend = (Array.isArray(allocations) ? allocations : []).reduce(
+    (sum, allocation) => sum + Math.max(0, Number(allocation?.allocation_usd) || 0),
+    0
+  );
+  const availableForTest = roundHalfEven(Math.max(0, budget - rolloutSpend), 2);
+
+  // Preserve an explicit draft test awaiting approval if the model omitted
+  // its structured proposal. This does not reserve or reallocate rollout spend.
+  const hasProposed = normalized.some((item) => item?.status === 'proposed');
+  const draftMatch = String(caseRow.question || '').match(
+    /draft creative question is\s*[\u2018\u2019'"]([^\u2018\u2019'"]{8,240})[\u2018\u2019'"]/i
+  );
+  if (!hasProposed && draftMatch && /test is awaiting approval/i.test(caseRow.question)) {
+    const question = draftMatch[1].trim().replace(/[?.!]+$/, '');
+    const positionMatch = question.match(/^should\s+(.+?)\s+(appear|come|show)\s+(before|after|earlier than|later than)\s+(.+)$/i);
+    const varied = positionMatch
+      ? [`Position of ${positionMatch[1].trim()} relative to ${positionMatch[4].trim()}`]
+      : [question];
+    const controlLabel = positionMatch
+      ? `Control (${positionMatch[1].trim()} after ${positionMatch[4].trim()})`
+      : 'Control (current creative)';
+    const variantLabel = positionMatch
+      ? `Variant (${positionMatch[1].trim()} ${positionMatch[3].toLowerCase()} ${positionMatch[4].trim()})`
+      : 'Variant (proposed creative change)';
+    normalized.push({
+      status: 'proposed',
+      comparison_id: null,
+      arms: [controlLabel, variantLabel],
+      varied,
+      held_fixed: [],
+      decision_rule: `Compare qualifying outcomes per dollar; adopt the variant only if it improves the primary objective and remains within the ${caseRow.secondary_metric} ${caseRow.secondary_operator} ${caseRow.secondary_limit_pct}% limit. Keep this test separate from today's rollout until approval.`,
+    });
+  }
+
+  const parsedCost = bundle?.constraints?.test_slot_rules?.estimated_cost_usd;
+  return normalized.map((item) => {
+    if (item?.status !== 'proposed') return item;
+    const suppliedCost = item.estimated_cost_usd;
+    const hasSuppliedCost = suppliedCost !== null && suppliedCost !== undefined &&
+      Number.isFinite(Number(suppliedCost)) && Number(suppliedCost) >= 0;
+    const estimatedCost = hasSuppliedCost
+      ? roundHalfEven(Number(suppliedCost), 2)
+      : (Number.isFinite(parsedCost) ? roundHalfEven(parsedCost, 2) : null);
+    const result = { ...item, available_for_test_usd: availableForTest };
+    if (estimatedCost !== null) {
+      result.estimated_cost_usd = estimatedCost;
+      result.fits_budget = estimatedCost <= availableForTest + 1e-6;
+    } else {
+      delete result.fits_budget;
+    }
+    return result;
+  });
+}
+
 export function verifyAndNormalizePlan(caseRow, bundle, plan) {
   const errors = [];
   const warnings = [];
@@ -691,7 +748,7 @@ export function verifyAndNormalizePlan(caseRow, bundle, plan) {
   const dms = Array.isArray(plan?.decision_metrics_json) ? plan.decision_metrics_json : [];
   const crecs = Array.isArray(plan?.creative_recommendations_json) ? plan.creative_recommendations_json : [];
   const rawComps = Array.isArray(plan?.comparisons_json) ? plan.comparisons_json : [];
-  const comps = rawComps.map((c) => {
+  const normalizedComps = rawComps.map((c) => {
     if (!c || typeof c !== 'object') return c;
     const out = {
       status: c.status,
@@ -711,6 +768,7 @@ export function verifyAndNormalizePlan(caseRow, bundle, plan) {
     }
     return out;
   });
+  const comps = normalizeComparisonPlans(caseRow, bundle, normalizedComps, allocs);
   const refs = Array.isArray(plan?.evidence_refs_json) ? plan.evidence_refs_json : [];
   const rationale = typeof plan?.rationale === 'string' ? plan.rationale.trim() : '';
 

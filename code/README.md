@@ -85,6 +85,8 @@ cd code && npm test
 - Propagate a media-level creative exclusion to all candidates that reuse the same asset.
 - Do not pool A/B results across excluded or non-comparable assignment populations. Preserve the unresolved status and the reason.
 - Reconcile `unallocated_budget_usd` from the final rollout allocations; proposed experiment costs are reported separately.
+- Recompute every proposed test's available budget from the campaign budget minus final rollout spend; never trust a model-supplied `fits_budget` flag when the arithmetic disagrees.
+- Preserve explicit awaiting-approval draft test questions as structured proposed comparisons when the model omits them, without changing today's rollout.
 
 ## Test coverage
 
