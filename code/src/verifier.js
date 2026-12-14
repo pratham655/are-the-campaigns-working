@@ -692,11 +692,11 @@ export function normalizeComparisonPlans(caseRow, bundle, comparisons, allocatio
   // its structured proposal. This does not reserve or reallocate rollout spend.
   const hasProposed = normalized.some((item) => item?.status === 'proposed');
   const draftMatch = String(caseRow.question || '').match(
-    /draft creative question is\\s*[\\u2018\\u2019'"]([^\\u2018\\u2019'"]{8,240})[\\u2018\\u2019'"]/i
+    /draft creative question is\s*[\u2018\u2019'"]([^\u2018\u2019'"]{8,240})[\u2018\u2019'"]/i
   );
   if (!hasProposed && draftMatch && /test is awaiting approval/i.test(caseRow.question)) {
     const question = draftMatch[1].trim().replace(/[?.!]+$/, '');
-    const positionMatch = question.match(/^should\\s+(.+?)\\s+(appear|come|show)\\s+(before|after|earlier than|later than)\\s+(.+)$/i);
+    const positionMatch = question.match(/^should\s+(.+?)\s+(appear|come|show)\s+(before|after|earlier than|later than)\s+(.+)$/i);
     const varied = positionMatch
       ? [`Position of ${positionMatch[1].trim()} relative to ${positionMatch[4].trim()}`]
       : [question];
