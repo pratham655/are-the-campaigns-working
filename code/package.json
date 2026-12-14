@@ -1,0 +1,20 @@
+{
+  "name": "orchestrate-december26-agent",
+  "version": "1.0.0",
+  "description": "Multimodal tool-using AI marketing budget allocation agent and evaluator for HackerRank Orchestrate December 2026.",
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "start": "node main.js",
+    "eval": "node evaluation/main.js",
+    "sample": "node main.js --sample",
+    "test": "node --test tests/*.test.js",
+    "eval:deterministic": "node evaluation/main.js --deterministic-only"
+  },
+  "dependencies": {
+    "@google/genai": "^2.30.0"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
