@@ -8,7 +8,7 @@ import { CampaignDataToolbox } from '../src/db_tools.js';
 import { buildCaseEvidenceBundle, computeDeterministicOptimalAllocations } from '../src/verifier.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const datasetDir = process.env.CHALLENGE_DATASET || path.resolve(here, '../../../dataset');
+const datasetDir = process.env.CHALLENGE_DATASET || path.resolve(here, '../../dataset');
 
 test('all 500 scored cases use only matching client-campaign ads as funding candidates', { skip: !fs.existsSync(path.join(datasetDir, 'marketing_requests.csv')) }, () => {
   const requests = parseCSV(fs.readFileSync(path.join(datasetDir, 'marketing_requests.csv'), 'utf8'));
