@@ -719,9 +719,11 @@ export function normalizeComparisonPlans(caseRow, bundle, comparisons, allocatio
   const parsedCost = bundle?.constraints?.test_slot_rules?.estimated_cost_usd;
   return normalized.map((item) => {
     if (item?.status !== 'proposed') return item;
-    const suppliedCost = Number(item.estimated_cost_usd);
-    const estimatedCost = Number.isFinite(suppliedCost) && suppliedCost >= 0
-      ? roundHalfEven(suppliedCost, 2)
+    const suppliedCost = item.estimated_cost_usd;
+    const hasSuppliedCost = suppliedCost !== null && suppliedCost !== undefined &&
+      Number.isFinite(Number(suppliedCost)) && Number(suppliedCost) >= 0;
+    const estimatedCost = hasSuppliedCost
+      ? roundHalfEven(Number(suppliedCost), 2)
       : (Number.isFinite(parsedCost) ? roundHalfEven(parsedCost, 2) : null);
     const result = { ...item, available_for_test_usd: availableForTest };
     if (estimatedCost !== null) {
